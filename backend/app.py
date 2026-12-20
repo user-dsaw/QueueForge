@@ -46,5 +46,33 @@ def list_queues():
         conn.close()
     return jsonify([{"id": r[0], "name": r[1], "visibility_timeout": r[2]} for r in rows])
 
+@app.post("/queues/<name>/messages")
+def send_message(name):
+    data = request.get_json(silent=True) or {}
+    body = data.get("body")
+
+    if not isinstance(body, str) or not body.strip():
+        return jsonify(error="body must be a non-empty string"), 400
+
+    conn = get_connection()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute("SELECT id FROM queues WHERE name = %s", (name,))
+            q = cur.fetchone()
+            if q is None:
+                return jsonify(error="queue not found"), 404
+
+            cur.execute(
+                """INSERT INTO messages (queue_id, body)
+                   VALUES (%s, %s)
+                   RETURNING id, created_at""",
+                (q[0], body),
+            )
+            row = cur.fetchone()
+    finally:
+        conn.close()
+
+    return jsonify(id=row[0], created_at=row[1].isoformat()), 201
+
 if __name__ == "__main__":
     app.run(debug=True)
